@@ -10,6 +10,12 @@
 
 **Salanman** helps a flour mill track which bags are available, which truck took them and how much the customer owes. Sales, warehouse and finance staff work from the same order in a Russian-language interface.
 
+[![Salanman product film. A partial delivery moves 300 of 500 bags from reserved to delivered.](docs/demo.gif)](https://github.com/kurapikac2/Salanman/releases/download/v1.0.0/Salanman.mp4)
+
+**[Download the 22-second film](https://github.com/kurapikac2/Salanman/releases/download/v1.0.0/Salanman.mp4)** · MP4 · 1080p · 60 fps · [Static screenshots](#from-the-mill-to-the-customer)
+
+The film uses an animated reconstruction with test data. The customer receives 300 bags at 220,000 UZS each, then pays 40 million UZS. That leaves 26 million UZS due. A new installation starts empty.
+
 <p align="center"><img src="docs/stack.png" width="690" alt="ASP.NET Core 10, EF Core 10, PostgreSQL, React 19, TypeScript and xUnit"></p>
 
 ## From the mill to the customer
