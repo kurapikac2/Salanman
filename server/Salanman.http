@@ -1,0 +1,27 @@
+@base = http://127.0.0.1:5188
+### Check installation
+GET {{base}}/api/session
+
+### Sign in using private environment variables
+POST {{base}}/api/session
+Content-Type: application/json
+X-Salanman: 1
+
+{"login":"{{$processEnv SALANMAN_LOGIN}}","password":"{{$processEnv SALANMAN_PASSWORD}}"}
+
+### Workspace, requires the session cookie
+GET {{base}}/api/workspace
+
+### Submit a command from a local JSON file outside the repository
+POST {{base}}/api/commands
+Content-Type: application/json
+X-Salanman: 1
+
+< ./operation.local.json
+
+### API schema
+GET {{base}}/openapi/v1.json
+
+### End session
+POST {{base}}/api/logout
+X-Salanman: 1
