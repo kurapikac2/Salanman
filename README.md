@@ -1,80 +1,69 @@
-# Salanman
+![Salanman · Flour mill CRM for sales, stock and dispatch](docs/banner.png)
 
-A single-site flour mill CRM for Russian-speaking sales, warehouse and finance teams. An order connects a customer, a lot of flour, warehouse reservations, trips and receipts. Dispatch moves goods into transit. Only a confirmed handover creates a receivable.
+<p align="center">
+  <a href="https://github.com/kurapikac2/Salanman/releases/latest"><strong>Download release</strong></a> &nbsp; · &nbsp;
+  <a href="#run-locally">Quick start</a> &nbsp; · &nbsp;
+  <a href="#inside-the-application">Architecture</a> &nbsp; · &nbsp;
+  <a href="docs/guide.md">User guide</a> &nbsp; · &nbsp;
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
-**ASP.NET Core 10 · EF Core · PostgreSQL · React · TypeScript · Vite**
+**Salanman** helps a flour mill track which bags are available, which truck took them and how much the customer owes. Sales, warehouse and finance staff work from the same order in a Russian-language interface.
 
-![First-run setup for an empty Salanman installation](docs/setup.png)
+<p align="center"><img src="docs/stack.png" width="690" alt="ASP.NET Core 10, EF Core 10, PostgreSQL, React 19, TypeScript and xUnit"></p>
 
-## Start on Windows
+## From the mill to the customer
 
-Install the .NET 10 SDK, Node.js 24, PowerShell 7 and the PostgreSQL server binaries. Run these commands from the project directory.
+A truck can leave the warehouse hours before the customer accepts the flour. Salanman records both events. **Dispatch reduces stock. Handover creates a receivable.** One order can travel on several trucks, each with its own payment deadline.
+
+[![Empty workspace with shortcuts to the first customer, inventory and orders](docs/overview.png)](docs/overview.png)
+
+| [Add a customer](docs/customer.png) | [Receive a lot](docs/intake.png) |
+| :---: | :---: |
+| [![Customer terms and credit limit](docs/customer.png)](docs/customer.png) | [![Flour grade, lot code and bag count](docs/intake.png)](docs/intake.png) |
+
+[First-run setup](docs/setup.png) · [Mobile workspace](docs/mobile.png) · [Walk through the first order](docs/guide.md#first-transaction)
+
+## Inside the application
+
+![React exchanges HTTP requests with ASP.NET Core. EF Core persists changes in PostgreSQL. Each write checks permissions, request ID and revision before committing changes with a journal entry.](docs/architecture.png)
+
+| Question | Design decision | Code |
+| --- | --- | --- |
+| Can two clerks reserve the same bags? | The server serializes writes with a transaction-scoped advisory lock. A stale workspace revision gets HTTP 409. | [Command handler](server/Operations.cs) |
+| What if a payment is submitted twice? | Replaying a recorded payment command with the same ID and payload leaves the balance unchanged. A unique payment reference also protects against a second submission under a new ID. | [Database constraints](server/Database.cs) |
+| Can a partially shipped order be overdue? | Each confirmed handover starts a 14-day term. Receipts settle earlier handovers first within the order. Corrections use reversing entries. | [Order calculations](src/model.ts) |
+| How does the dashboard stay consistent? | A repeatable-read transaction loads one snapshot of customers, lots, orders and journal entries. | [Workspace query](server/Workspace.cs) |
+
+**Trade-off.** One write lock and a full workspace snapshot keep the single-site model simple. At higher write volumes, measure lock contention and snapshot size before introducing finer-grained locks or paginated reads.
+
+## Run locally
+
+Use the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), Node.js 24 and PostgreSQL. On Windows, open PowerShell 7 at the repository root with PostgreSQL’s bin directory on PATH.
 
 ```powershell
 npm ci
-./scripts/start.ps1 -PgBin 'C:\Program Files\PostgreSQL\17\bin'
+./scripts/start.ps1
 ```
 
-Use the path to your own PostgreSQL installation. When the binaries are already on PATH, omit -PgBin. Open [Salanman](http://127.0.0.1:5188) and create the first director account. No default login, customers, orders or inventory are installed.
+Open [localhost on port 5188](http://127.0.0.1:5188) and create the first director account. The database starts empty. The helper creates an isolated PostgreSQL cluster on the loopback interface.
 
-The Windows helper starts an isolated loopback PostgreSQL cluster on port 55483. The data directory and Windows user-protected credential are under %LOCALAPPDATA%/Salanman/pg-55483, outside the source tree. The local helper uses a cluster administrator account and is intended for single-machine development. Ctrl+C stops the web app. To stop the local database, run pg_ctl stop with -D pointing to that cluster’s data directory.
+For a custom PostgreSQL path, an existing database, or frontend hot reload, see the [setup guide](docs/guide.md). The [compiled release](https://github.com/kurapikac2/Salanman/releases/latest) includes the web client and runs without Node.js.
 
-## Use an existing PostgreSQL installation
+## Verify the workflow
 
-Provide **ConnectionStrings__Mill** through the process environment or a local secret manager. Use a dedicated empty database. Startup applies the included EF Core migrations. The database user must be able to create tables in the target schema.
-
-```sh
-npm ci
-npm run build
-dotnet run --project server --no-launch-profile --urls http://127.0.0.1:5188
-```
-
-The frontend build writes to server/wwwroot. For hot reload, run npm start for the API on port 5189, then npm run dev in a second terminal. Vite proxies /api locally.
-
-## First transaction
-
-1. **Клиенты** — create a customer, enter their price per 50 kg bag and credit limit in whole UZS.
-2. **Склад** — receive a lot by its unique code. New lots are quarantined. Record the basis for releasing a lot before reserving it.
-3. **Заказы** — create and confirm the order. The price is frozen at creation. When the credit limit is exceeded, a director other than the order creator must approve it.
-4. **Рейсы** — reserve bags and dispatch all or part of the reservation against a vehicle. Record the recipient at handover. Each handover has a 14-day payment term.
-5. **Финансы** — enter a payment with its unique reference. Payments settle the oldest handovers within the order first. Surplus stays on that order as an advance. Reverse an erroneous receipt with a reason.
-6. **Журнал** — review the last 200 recorded operations. Order printouts and CSV exports are available from the order, finance and stock screens.
-
-The profile menu manages passwords and employee access. Ctrl+K searches by company, order or lot. Use the refresh button to retrieve changes made in another session.
-
-## Data and access
-
-All signed-in users share a single workspace and can **read commercial data**. Roles control the operations they can perform. Only directors see the staff roster. Disabling an account invalidates its existing sessions.
-
-| Role | Write access |
-| --- | --- |
-| Директор | All operations, employee administration and credit approval |
-| Менеджер | Customer terms, order creation, confirmation, cancellation before dispatch and reservations |
-| Кладовщик | Lot receipt and dispatch |
-| Лаборант | Release or quarantine a lot |
-| Логист | Confirm physical handover |
-| Бухгалтер | Post and reverse payments |
-
-A command carries a request ID and a workspace revision. The server serializes writes per installation using a transaction-scoped PostgreSQL advisory lock. A stale revision requires a fresh read. A retry of a recorded business command with the same ID and payload cannot create a second movement. Stock, role, credit and document checks run on the server.
-
-The authenticated schema is available at /openapi/v1.json. See [HTTP requests](server/Salanman.http), [business operations](server/Operations.cs) and [the database model](server/Database.cs).
-
-## Verification
-
-Set **SALANMAN_TEST_DB** to a separate PostgreSQL database whose name ends in _test. The Windows helper configures this for the current shell when run directly.
+The [xUnit suite](server.tests/WorkflowTests.cs) checks the payment deadline boundary and exercises the HTTP API against PostgreSQL. Its integration test sends two competing reservation requests and expects exactly one success and one conflict. It also checks quarantine, split delivery, duplicate payments, reversals and revoked access.
 
 ```powershell
-./scripts/postgres.ps1 -PgBin 'C:\Program Files\PostgreSQL\17\bin'
+./scripts/postgres.ps1
 npm run build
 dotnet test Salanman.slnx -c Release
 ```
 
-The HTTP integration test creates an isolated schema, exercises competing reservations, access restrictions, quarantine, partial deliveries, payments, reversals and session revocation, then drops only its own schema. The GitHub Actions workflow supports pull requests and manual runs.
+When using your own database server, set `SALANMAN_TEST_DB` to a separate database ending in `_test`. The test creates a unique schema and removes that schema when it finishes.
 
-## Operating limits
+## Scope
 
-This release covers finished flour sold by one business, one lot per order, fixed 50 kg bags, whole UZS and Asia/Tashkent trading dates. Reports use confirmed transfers and recorded payments. The UI reads an operating snapshot, so validate data volumes before expanding beyond one site.
+One mill, one lot per order, 50 kg bags, whole UZS and Asia/Tashkent trading dates. All employees can read commercial data. Roles limit writes. The [access matrix and operating limits](docs/guide.md#data-and-access) describe what to review before using real company data or connecting a network.
 
-This is a local application. Before network use, provision the first account locally, restrict database privileges, configure HTTPS, persistent data-protection keys, backups and recovery tests, and review read access with the business. Grain procurement, milling, scale integration, statutory accounting and external messaging are outside this release.
-
-[Third-party notices](THIRD-PARTY.txt)
+[API examples](server/Salanman.http) · [Verification workflow](.github/workflows/verify.yml) · [Third-party notices](THIRD-PARTY.txt)
